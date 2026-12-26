@@ -39,6 +39,12 @@ class ShotDetector(private val rim: Rim) {
     private var crossingGapMs = 0L
     private val path = ArrayDeque<BallSample>()
 
+    /** True while the ball is up near the rim, when every frame matters for the call. */
+    fun needsEveryFrame(tMs: Long): Boolean {
+        val last = path.lastOrNull() ?: return false
+        return phase != Phase.WAITING && tMs - last.tMs < 500 && rim.above(last.x, last.y) < CLOSE_ABOVE
+    }
+
     /** Feed samples in time order. Returns a shot when one has just been decided. */
     fun add(sample: BallSample): Shot? {
         val previous = path.lastOrNull()
@@ -114,6 +120,7 @@ class ShotDetector(private val rim: Rim) {
 
     private companion object {
         const val LOST_MS = 1200L
+        const val CLOSE_ABOVE = 2.5f
         const val RUN_UP_MS = 700L
         const val SETTLE_MS = 1000L
         const val MAX_CROSSING_GAP_MS = 150L

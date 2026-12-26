@@ -55,6 +55,22 @@ class ShotDetectorTest {
         assertTrue(run(0 to 600, 0 to 300, 0 to 600, 0 to 800).isEmpty())
     }
 
+    @Test fun everyFrameIsNeededOnlyNearTheRim() {
+        val detector = ShotDetector(rim)
+        fun after(tMs: Long, x: Int, y: Int): Boolean {
+            detector.add(BallSample(tMs, x.toFloat(), y.toFloat()))
+            return detector.needsEveryFrame(tMs)
+        }
+        assertFalse(detector.needsEveryFrame(0))
+        assertFalse("below the rim", after(0, 200, 600))
+        assertTrue("rising past the rim", after(100, 250, 400))
+        assertFalse("high above", after(200, 350, 150))
+        assertTrue("coming down", after(300, 430, 350))
+        assertTrue("just below the rim", after(333, 450, 520))
+        assertFalse("ball out of sight", detector.needsEveryFrame(900))
+        assertFalse("shot decided", after(366, 450, 600))
+    }
+
     @Test fun tiltedRimLine() {
         val detector = ShotDetector(Rim(Pt(500f, 540f), Pt(400f, 500f)))
         val shots = listOf(200 to 400, 350 to 300, 450 to 450, 450 to 560, 450 to 620).mapIndexedNotNull { i, (x, y) ->

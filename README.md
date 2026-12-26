@@ -18,7 +18,7 @@ Early version. The full flow works on a Galaxy S24 Ultra, but **it has not been 
 
 1. **Mark the hoop.** You tap both edges of the rim on the first frame.
 2. **Read the video.** `FrameReader` decodes about 30 frames per second and cuts out a square around the hoop. This keeps the ball larger than shrinking the whole frame would.
-3. **Skip still frames.** If nothing moved, the frame isn't searched.
+3. **Skip still frames.** If nothing moved, the frame isn't searched. With no ball near the rim, only every third frame is.
 4. **Find the ball.** `BallFinder` runs the RF-DETR Nano model on the phone's GPU, and `BallTracker` picks the moving object that is the right size and closest to where the ball just was.
 5. **Score the shot.** `ShotDetector` waits for the ball to rise above the rim and come back down. Where it crosses the rim line decides make or miss.
 6. **Check the close ones.** Uncertain shots are flagged, and you can correct any shot after watching a slow-motion replay.
@@ -32,7 +32,7 @@ At the GPU's default precision, the model returned `NaN` for every score on the 
 - One camera can't measure depth, so an airball passing in front of the rim can look like a make.
 - The phone must stay still for the whole video.
 - It expects one shooter and one ball.
-- It's slower than real time. A 22-second test video took about 37 seconds with power saving on.
+- It takes about as long as the video itself: 20 seconds for a 22-second test video, with power saving on. Real videos with more movement will take longer.
 - The app must stay open while it works.
 
 ## Build it

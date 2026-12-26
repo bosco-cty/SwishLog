@@ -28,12 +28,16 @@ class VideoScan(private val context: Context, private val finder: BallFinder) {
         val trail = ArrayDeque<BallSample>()
         var seen = 0
         var searched = 0
+        var sinceSearch = SEARCH_EVERY
         var found = 0
 
         return FrameReader(context, Uri.parse(video.uri)).use { reader ->
             reader.read(square) { tMs ->
                 seen++
-                if (motion.update(reader.brightness)) {
+                sinceSearch++
+                val step = if (detector.needsEveryFrame(tMs)) 1 else SEARCH_EVERY
+                if (motion.update(reader.brightness) && sinceSearch >= step) {
+                    sinceSearch = 0
                     searched++
                     tracker.pick(tMs, finder.find(reader.picture()), motion)?.let { ball ->
                         found++
@@ -53,5 +57,8 @@ class VideoScan(private val context: Context, private val finder: BallFinder) {
     private companion object {
         const val VIEW_RIMS = 8f
         const val ABOVE_RIMS = 5f
+
+        /** With no ball near the rim, checking every third frame (10 times a second) is enough to notice one. */
+        const val SEARCH_EVERY = 3
     }
 }
