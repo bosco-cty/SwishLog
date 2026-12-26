@@ -8,6 +8,8 @@ import android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import java.nio.ByteBuffer
+import java.util.stream.IntStream
 import kotlin.math.roundToInt
 
 /** A square part of the picture, in pixels of the video as it is displayed. May hang over the edge. */
@@ -24,6 +26,9 @@ class FrameReader(context: Context, uri: Uri) : AutoCloseable {
 
     private val picture = FloatArray(3 * SIZE * SIZE)
     private var source: Source? = null
+    private var lumaCopy = ByteArray(0)
+    private var uCopy = ByteArray(0)
+    private var vCopy = ByteArray(0)
 
     /** Mean brightness of each [MotionGrid] cell in the current frame. */
     val brightness = FloatArray(MotionGrid.CELLS * MotionGrid.CELLS)
@@ -156,30 +161,62 @@ class FrameReader(context: Context, uri: Uri) : AutoCloseable {
             val maxX = left + w - blend
             val maxY = top + h - blend
             val perSample = 1.1644f / (blend * blend)
-            for (row in 0 until SIZE) for (col in 0 until SIZE) {
-                val out = row * SIZE + col
-                val r = rows[row]
-                val c = cols[col]
-                if (r == OUTSIDE || c == OUTSIDE) {
-                    picture[out] = 0f
-                    picture[out + area] = 0f
-                    picture[out + 2 * area] = 0f
-                    continue
+
+            // The decoder's memory is very slow to read byte by byte, so copy the part we need first.
+            val xs = (if (sideways) rows else cols).filter { it != OUTSIDE }
+            val ys = (if (sideways) cols else rows).filter { it != OUTSIDE }
+            if (xs.isEmpty() || ys.isEmpty()) return picture.fill(0f)
+            val x0 = minOf(left + xs.min(), maxX) and 1.inv() // even, to line up with the half-size colour planes
+            val x1 = minOf(left + xs.max(), maxX) + blend
+            val y0 = minOf(top + ys.min(), maxY) and 1.inv()
+            val y1 = minOf(top + ys.max(), maxY) + blend
+            val lumaRow = (x1 - x0) * yPixel
+            val chromaRow = ((x1 - x0 + 1) / 2) * cPixel
+            val luma = lumaCopy.fit(lumaRow * (y1 - y0)).also { lumaCopy = it }
+            val chromaRows = (y1 - y0 + 1) / 2
+            val us = uCopy.fit(chromaRow * chromaRows).also { uCopy = it }
+            val vs = vCopy.fit(chromaRow * chromaRows).also { vCopy = it }
+            copyRows(yBuf, y0 * yRow + x0 * yPixel, yRow, luma, lumaRow, y1 - y0)
+            copyRows(uBuf, y0 / 2 * cRow + x0 / 2 * cPixel, cRow, us, chromaRow, chromaRows)
+            copyRows(vBuf, y0 / 2 * cRow + x0 / 2 * cPixel, cRow, vs, chromaRow, chromaRows)
+
+            // Rows don't affect each other, so share them between processor cores.
+            IntStream.range(0, SIZE).parallel().forEach { row ->
+                for (col in 0 until SIZE) {
+                    val out = row * SIZE + col
+                    val r = rows[row]
+                    val c = cols[col]
+                    if (r == OUTSIDE || c == OUTSIDE) {
+                        picture[out] = 0f
+                        picture[out + area] = 0f
+                        picture[out + 2 * area] = 0f
+                        continue
+                    }
+                    val x = minOf(left + if (sideways) r else c, maxX) - x0
+                    val y = minOf(top + if (sideways) c else r, maxY) - y0
+                    var sum = 0
+                    for (j in 0 until blend) for (i in 0 until blend) {
+                        sum += luma[(y + j) * lumaRow + (x + i) * yPixel + high].toInt() and 0xFF
+                    }
+                    val chroma = (y / 2) * chromaRow + (x / 2) * cPixel + high
+                    val u = (us[chroma].toInt() and 0xFF) - 128f
+                    val v = (vs[chroma].toInt() and 0xFF) - 128f
+                    val light = sum * perSample - 1.1644f * 16f
+                    picture[out] = (light + 1.7927f * v).coerceIn(0f, 255f) * (1f / 255f / 0.229f) - 0.485f / 0.229f
+                    picture[out + area] = (light - 0.2132f * u - 0.5329f * v).coerceIn(0f, 255f) * (1f / 255f / 0.224f) - 0.456f / 0.224f
+                    picture[out + 2 * area] = (light + 2.1124f * u).coerceIn(0f, 255f) * (1f / 255f / 0.225f) - 0.406f / 0.225f
                 }
-                val x = minOf(left + if (sideways) r else c, maxX)
-                val y = minOf(top + if (sideways) c else r, maxY)
-                var sum = 0
-                for (j in 0 until blend) for (i in 0 until blend) {
-                    sum += yBuf.get((y + j) * yRow + (x + i) * yPixel + high).toInt() and 0xFF
-                }
-                val chroma = (y / 2) * cRow + (x / 2) * cPixel + high
-                val u = (uBuf.get(chroma).toInt() and 0xFF) - 128f
-                val v = (vBuf.get(chroma).toInt() and 0xFF) - 128f
-                val light = sum * perSample - 1.1644f * 16f
-                picture[out] = (light + 1.7927f * v).coerceIn(0f, 255f) * (1f / 255f / 0.229f) - 0.485f / 0.229f
-                picture[out + area] = (light - 0.2132f * u - 0.5329f * v).coerceIn(0f, 255f) * (1f / 255f / 0.224f) - 0.456f / 0.224f
-                picture[out + 2 * area] = (light + 2.1124f * u).coerceIn(0f, 255f) * (1f / 255f / 0.225f) - 0.406f / 0.225f
             }
+        }
+    }
+
+    private fun ByteArray.fit(size: Int) = if (this.size >= size) this else ByteArray(size)
+
+    private fun copyRows(from: ByteBuffer, start: Int, stride: Int, to: ByteArray, length: Int, count: Int) {
+        for (i in 0 until count) {
+            from.position(start + i * stride)
+            // The last row of a colour plane can stop one byte short.
+            from.get(to, i * length, minOf(length, from.remaining()))
         }
     }
 
