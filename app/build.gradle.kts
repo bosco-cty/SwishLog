@@ -30,6 +30,12 @@ android {
             it.systemProperty("screens.dir", layout.buildDirectory.dir("screens").get().asFile.path)
         }
     }
+    packaging.jniLibs {
+        useLegacyPackaging = true // the AI-chip libraries must be real files on the phone
+        // Only the Snapdragon 8 Gen 3 (V75) is tested.
+        excludes += listOf("**/libQnnGpu.so", "**/libQnnDsp*.so") +
+            listOf(68, 69, 73, 79, 81, 85).map { "**/libQnnHtpV$it*.so" }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -44,6 +50,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("com.google.ai.edge.litert:litert:2.5.0")
     implementation("com.google.ai.edge.litert:litert-gpu:2.5.0")
+    implementation("com.google.ai.edge.litert:litert-npu-runtime-qualcomm:2.5.0")
+    implementation("com.qualcomm.qti:qnn-runtime:2.53.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     testImplementation("junit:junit:4.13.2")

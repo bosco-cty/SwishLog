@@ -71,7 +71,7 @@ fun TrackingScreen(model: AppModel, modifier: Modifier) {
                 )
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                     val what = if (video == null) "sample" else "video"
-                    Text(if (video != null && state.progress == 0f) "Getting ready" else "${(state.progress * 100).toInt()}% of the $what checked", color = Muted)
+                    Text(if (video != null && state.progress == 0f) "Getting ready (longer the first time)" else "${(state.progress * 100).toInt()}% of the $what checked", color = Muted)
                     val length = state.lengthMs
                     Text("${clock((state.progress * length).toLong())} of ${clock(length)}", color = Muted)
                 }
