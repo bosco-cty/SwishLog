@@ -6,6 +6,7 @@ import android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.lifecycle.ViewModelProvider
@@ -66,7 +67,7 @@ class ScanTest {
     }
 
     /** Same pictures through the GPU and the CPU, in a changing order, to catch stale or wrong answers. */
-    @Test fun gpuAgreesWithCpu() {
+    @Test fun everyChipAgrees() {
         fun picture(x: Float, y: Float): FloatArray {
             val n = BallFinder.SIZE
             val bitmap = court(1280, 720).let { Bitmap.createBitmap(it, 621, 0, 576, 576) }
@@ -84,13 +85,16 @@ class ScanTest {
         }
         val spots = listOf(0.2f to 0.2f, 0.7f to 0.3f, 0.4f to 0.5f)
         val pictures = spots.map { picture(it.first, it.second) }
-        fun answers(options: CompiledModel.Options) = BallFinder(context, options).use { finder ->
+        fun answers(options: CompiledModel.Options, aiChip: Boolean) = BallFinder(context, options, aiChip).use { finder ->
+            assertEquals("uses the AI chip", aiChip, finder.usesAiChip)
             pictures.map { picture -> finder.find(picture).maxByOrNull { it.score } }
         }
-        val gpu = answers(BallFinder.gpuOptions())
-        val cpu = answers(CompiledModel.Options(Accelerator.CPU))
+        val gpu = answers(BallFinder.gpuOptions(), aiChip = false)
+        val cpu = answers(CompiledModel.Options(Accelerator.CPU), aiChip = false)
+        // On other phones the app never tries the AI chip.
+        val ai = if (Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL == "SM8650") answers(BallFinder.gpuOptions(), aiChip = true) else gpu
         spots.forEachIndexed { i, (x, y) ->
-            for (found in listOf(gpu[i], cpu[i])) {
+            for (found in listOf(gpu[i], cpu[i], ai[i])) {
                 assertNotNull("ball at $x, $y", found)
                 assertEquals(x, found!!.x, 0.01f)
                 assertEquals(y, found.y, 0.01f)
