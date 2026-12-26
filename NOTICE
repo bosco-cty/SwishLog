@@ -1,0 +1,7 @@
+SwishLog
+Copyright 2026 bosco-cty
+
+This product includes RF-DETR Nano by Roboflow, licensed under the Apache License 2.0
+(https://github.com/roboflow/rf-detr), as converted to LiteRT by litert-community
+(https://huggingface.co/litert-community/RF-DETR-Nano-LiteRT). The model files are in
+app/src/main/assets/ and have not been modified.
